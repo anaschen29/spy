@@ -36,6 +36,25 @@ import CategoryIcon from '@mui/icons-material/Category';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
 import ReplayIcon from '@mui/icons-material/Replay';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { Category } from './types/game';
+
+const storageKey = 'spy-custom-categories';
+const MIN_PLAYERS = 3;
+const recommendedSpies = (players: number) => Math.max(1, Math.floor(players / 3));
+
+function loadCustomCategories(): Category[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((category): category is Category =>
+      typeof category?.name === 'string' && category.name.trim() !== '' &&
+      Array.isArray(category.locations) && category.locations.length > 0 &&
+      category.locations.every((option: { name?: unknown }) => typeof option?.name === 'string' && option.name.trim() !== '')
+    );
+  } catch { return []; }
+}
 const App: React.FC = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -97,11 +116,50 @@ const App: React.FC = () => {
   const [hasViewedNewPlayerCard, setHasViewedNewPlayerCard] = useState(false);
   const [showCategoryOptions, setShowCategoryOptions] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
+  const [customCategories, setCustomCategories] = useState<Category[]>(loadCustomCategories);
+  const [showCustomCategoryDialog, setShowCustomCategoryDialog] = useState(false);
+  const [customCategoryName, setCustomCategoryName] = useState('');
+  const [customCategoryOptions, setCustomCategoryOptions] = useState('');
+  const [customCategoryError, setCustomCategoryError] = useState('');
+  const allCategories = [...categories, ...customCategories];
+  const suggestedSpies = recommendedSpies(gameState.settings.numberOfPlayers || 0);
+
+  const saveCustomCategories = (next: Category[]) => {
+    setCustomCategories(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Continue for this session if storage is unavailable. */ }
+  };
+
+  const addCustomCategory = () => {
+    const name = customCategoryName.trim();
+    const options = Array.from(new Set(customCategoryOptions.split(/\r?\n|,/).map(option => option.trim()).filter(Boolean)));
+    if (!name || options.length === 0) {
+      setCustomCategoryError('Enter a category name and at least one option.');
+      return;
+    }
+    if (allCategories.some(category => category.name.toLowerCase() === name.toLowerCase())) {
+      setCustomCategoryError('A category with that name already exists.');
+      return;
+    }
+    const category = { name, locations: options.map(option => ({ name: option })) };
+    saveCustomCategories([...customCategories, category]);
+    setGameState(prev => ({ ...prev, settings: { ...prev.settings, category } }));
+    setCustomCategoryName('');
+    setCustomCategoryOptions('');
+    setCustomCategoryError('');
+    setShowCustomCategoryDialog(false);
+  };
+
+  const deleteCustomCategory = () => {
+    const name = gameState.settings.category.name;
+    saveCustomCategories(customCategories.filter(category => category.name !== name));
+    setGameState(prev => ({ ...prev, settings: { ...prev.settings, category: categories[0] } }));
+  };
 
   const startGame = () => {
+    const { numberOfPlayers, numberOfSpies, category } = gameState.settings;
+    if (!Number.isInteger(numberOfPlayers) || numberOfPlayers < MIN_PLAYERS) return;
     setShowCategoryOptions(false);
     playSound(gameStartSound);
-    const { numberOfPlayers, numberOfSpies, category } = gameState.settings;
     
     // Randomly select a location
     const randomLocation = category.locations[Math.floor(Math.random() * category.locations.length)];
@@ -320,6 +378,17 @@ const App: React.FC = () => {
           <CategoryOptionsDialog category={gameState.settings.category} onClose={() => setShowCategoryOptions(false)} />
         )}
 
+        <Dialog open={showCustomCategoryDialog} onClose={() => setShowCustomCategoryDialog(false)} maxWidth="sm" fullWidth fullScreen={isMobile} aria-labelledby="custom-category-title">
+          <DialogTitle id="custom-category-title">Add a custom category</DialogTitle>
+          <DialogContent sx={{ pt: '12px !important', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <Typography color="text.secondary" variant="body2">Give your category a name and list the possible answers. Saved on this device.</Typography>
+            <TextField label="Category name" fullWidth value={customCategoryName} onChange={e => { setCustomCategoryName(e.target.value); setCustomCategoryError(''); }} />
+            <TextField label="Options" fullWidth multiline minRows={5} value={customCategoryOptions} onChange={e => { setCustomCategoryOptions(e.target.value); setCustomCategoryError(''); }} helperText="One option per line, or separate with commas" />
+            {customCategoryError && <Typography color="error" role="alert" variant="body2">{customCategoryError}</Typography>}
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowCustomCategoryDialog(false)}>Cancel</Button><Button variant="contained" onClick={addCustomCategory}>Save category</Button></DialogActions>
+        </Dialog>
+
         <Dialog open={showAddPlayerDialog} onClose={handleDialogClose} aria-labelledby="add-player-title" maxWidth="sm" fullWidth fullScreen={isMobile}>
           <DialogTitle id="add-player-title">New Player's Card</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pt: '12px !important' }}>
@@ -362,13 +431,20 @@ const App: React.FC = () => {
                   <Grid container spacing={2.5}>
                     <Grid item xs={6}>
                       <TextField fullWidth type="number" label="Players" value={gameState.settings.numberOfPlayers}
-                        onChange={e => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfPlayers: parseInt(e.target.value) } }))}
+                        onChange={e => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfPlayers: Number(e.target.value) } }))}
+                        inputProps={{ min: MIN_PLAYERS, step: 1 }}
+                        helperText={`At least ${MIN_PLAYERS} players`}
                         InputProps={{ startAdornment: <GroupIcon sx={{ mr: 1, color: 'primary.main', fontSize: 20 }} /> }} />
                     </Grid>
                     <Grid item xs={6}>
                       <TextField fullWidth type="number" label="Spies" value={gameState.settings.numberOfSpies}
-                        onChange={e => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfSpies: parseInt(e.target.value) } }))}
+                        onChange={e => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfSpies: Number(e.target.value) } }))}
+                        inputProps={{ min: 1, max: Math.max(1, gameState.settings.numberOfPlayers - 1), step: 1 }}
                         InputProps={{ startAdornment: <SecurityIcon sx={{ mr: 1, color: 'primary.main', fontSize: 20 }} /> }} />
+                    </Grid>
+                    <Grid item xs={12} sx={{ mt: -1 }}>
+                      <Button size="small" onClick={() => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfSpies: suggestedSpies } }))}>Use suggested: {suggestedSpies} {suggestedSpies === 1 ? 'spy' : 'spies'}</Button>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Suggested: one spy per three players, minimum one.</Typography>
                     </Grid>
                     <Grid item xs={12}>
                       <TextField fullWidth type="number" label="Timer (minutes)" value={gameState.settings.timer}
@@ -379,15 +455,17 @@ const App: React.FC = () => {
                       <FormControl fullWidth>
                         <InputLabel id="category-label">Category</InputLabel>
                         <Select labelId="category-label" value={gameState.settings.category.name} label="Category"
-                          onChange={e => { const category = categories.find(c => c.name === e.target.value); if (category) setGameState(prev => ({ ...prev, settings: { ...prev.settings, category } })); }}
+                          onChange={e => { const category = allCategories.find(c => c.name === e.target.value); if (category) setGameState(prev => ({ ...prev, settings: { ...prev.settings, category } })); }}
                           startAdornment={<CategoryIcon sx={{ mr: 1, color: 'primary.main', fontSize: 20 }} />}>
-                          {categories.map(category => <MenuItem key={category.name} value={category.name}>{category.name}</MenuItem>)}
+                          {allCategories.map(category => <MenuItem key={category.name} value={category.name}>{category.name}</MenuItem>)}
                         </Select>
                       </FormControl>
                       <Button fullWidth variant="text" startIcon={<CategoryIcon />} onClick={() => setShowCategoryOptions(true)} sx={{ mt: 0.5 }}>View category options</Button>
+                      <Button fullWidth variant="outlined" startIcon={<AddIcon />} onClick={() => setShowCustomCategoryDialog(true)} sx={{ mt: 1 }}>Add custom category</Button>
+                      {customCategories.some(category => category.name === gameState.settings.category.name) && <Button fullWidth color="error" startIcon={<DeleteOutlineIcon />} onClick={deleteCustomCategory} sx={{ mt: 0.5 }}>Delete selected category</Button>}
                     </Grid>
                     <Grid item xs={12}>
-                      <Button fullWidth variant="contained" onClick={startGame} endIcon={<PlayArrowIcon />} sx={{ minHeight: 56, fontSize: '1rem' }}>Start Game</Button>
+                      <Button fullWidth variant="contained" disabled={!Number.isInteger(gameState.settings.numberOfPlayers) || gameState.settings.numberOfPlayers < MIN_PLAYERS || !Number.isInteger(gameState.settings.numberOfSpies) || gameState.settings.numberOfSpies < 1 || gameState.settings.numberOfSpies >= gameState.settings.numberOfPlayers || !Number.isInteger(gameState.settings.timer) || gameState.settings.timer < 1} onClick={startGame} endIcon={<PlayArrowIcon />} sx={{ minHeight: 56, fontSize: '1rem' }}>Start Game</Button>
 
                     </Grid>
                   </Grid>
