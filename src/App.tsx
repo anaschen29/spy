@@ -41,6 +41,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { Category } from './types/game';
 
 const storageKey = 'spy-custom-categories';
+const MIN_PLAYERS = 3;
 const recommendedSpies = (players: number) => Math.max(1, Math.floor(players / 3));
 
 function loadCustomCategories(): Category[] {
@@ -155,9 +156,10 @@ const App: React.FC = () => {
   };
 
   const startGame = () => {
+    const { numberOfPlayers, numberOfSpies, category } = gameState.settings;
+    if (!Number.isInteger(numberOfPlayers) || numberOfPlayers < MIN_PLAYERS) return;
     setShowCategoryOptions(false);
     playSound(gameStartSound);
-    const { numberOfPlayers, numberOfSpies, category } = gameState.settings;
     
     // Randomly select a location
     const randomLocation = category.locations[Math.floor(Math.random() * category.locations.length)];
@@ -430,7 +432,8 @@ const App: React.FC = () => {
                     <Grid item xs={6}>
                       <TextField fullWidth type="number" label="Players" value={gameState.settings.numberOfPlayers}
                         onChange={e => setGameState(prev => ({ ...prev, settings: { ...prev.settings, numberOfPlayers: Number(e.target.value) } }))}
-                        inputProps={{ min: 2, step: 1 }}
+                        inputProps={{ min: MIN_PLAYERS, step: 1 }}
+                        helperText={`At least ${MIN_PLAYERS} players`}
                         InputProps={{ startAdornment: <GroupIcon sx={{ mr: 1, color: 'primary.main', fontSize: 20 }} /> }} />
                     </Grid>
                     <Grid item xs={6}>
@@ -462,7 +465,7 @@ const App: React.FC = () => {
                       {customCategories.some(category => category.name === gameState.settings.category.name) && <Button fullWidth color="error" startIcon={<DeleteOutlineIcon />} onClick={deleteCustomCategory} sx={{ mt: 0.5 }}>Delete selected category</Button>}
                     </Grid>
                     <Grid item xs={12}>
-                      <Button fullWidth variant="contained" disabled={!Number.isInteger(gameState.settings.numberOfPlayers) || gameState.settings.numberOfPlayers < 2 || !Number.isInteger(gameState.settings.numberOfSpies) || gameState.settings.numberOfSpies < 1 || gameState.settings.numberOfSpies >= gameState.settings.numberOfPlayers || !Number.isInteger(gameState.settings.timer) || gameState.settings.timer < 1} onClick={startGame} endIcon={<PlayArrowIcon />} sx={{ minHeight: 56, fontSize: '1rem' }}>Start Game</Button>
+                      <Button fullWidth variant="contained" disabled={!Number.isInteger(gameState.settings.numberOfPlayers) || gameState.settings.numberOfPlayers < MIN_PLAYERS || !Number.isInteger(gameState.settings.numberOfSpies) || gameState.settings.numberOfSpies < 1 || gameState.settings.numberOfSpies >= gameState.settings.numberOfPlayers || !Number.isInteger(gameState.settings.timer) || gameState.settings.timer < 1} onClick={startGame} endIcon={<PlayArrowIcon />} sx={{ minHeight: 56, fontSize: '1rem' }}>Start Game</Button>
 
                     </Grid>
                   </Grid>
